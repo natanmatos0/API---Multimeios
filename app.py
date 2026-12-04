@@ -356,6 +356,15 @@ def devolver_livro(id_item):
     except Exception as e:
         return jsonify({"erro": str(e)}), 400
 
+def calcular_nova_data_renovacao(data_entrega_atual_str):
+    """Valida se a renovação está dentro do prazo (até o dia da entrega) e retorna a nova data (+7 dias)."""
+    data_entrega_obj = datetime.strptime(data_entrega_atual_str[:10], "%Y-%m-%d")
+    if datetime.now().date() > data_entrega_obj.date():
+        return None
+    nova_data_entrega_obj = data_entrega_obj + timedelta(days=7)
+    return nova_data_entrega_obj.strftime("%Y-%m-%d")
+
+
 @app.route('/livros/renovar/<id_item>', methods=['POST'])
 def renovar_livro(id_item):
     try:
@@ -378,12 +387,13 @@ def renovar_livro(id_item):
         if livro.get("alugado") != "sim" or not livro.get("data_entrega"):
             return jsonify({"erro": "Este livro não está alugado atualmente para ser renovado"}), 400
 
-        #adiciona mais 7 dias a data
+        # Valida se ainda está dentro do prazo (até o dia da entrega) e adiciona 7 dias
         data_entrega_atual_str = livro["data_entrega"]
-        data_entrega_obj = datetime.strptime(data_entrega_atual_str, "%Y-%m-%d")
-        
-        nova_data_entrega_obj = data_entrega_obj + timedelta(days=7)
-        nova_data_entrega_str = nova_data_entrega_obj.strftime("%Y-%m-%d")
+        nova_data_entrega_str = calcular_nova_data_renovacao(data_entrega_atual_str)
+        if not nova_data_entrega_str:
+            return jsonify({
+                "erro": f"Prazo para renovação expirado. A data limite era {data_entrega_atual_str}."
+            }), 400
 
         #atualiza a data no banco (livros)
         res_update = (
@@ -679,15 +689,16 @@ def aluno_renovar_livro(aluno_id, numero_registro):
 
         emprestimo = res_emprestimo.data[0]
 
-        # 4. Calcula a nova data de entrega (+7 dias a partir da data de entrega atual)
+        # 4. Valida o prazo (até o dia da entrega) e calcula a nova data (+7 dias)
         data_entrega_atual_str = emprestimo.get("data_entrega_prevista") or livro.get("data_entrega")
         if data_entrega_atual_str:
-            data_entrega_obj = datetime.strptime(data_entrega_atual_str, "%Y-%m-%d")
+            nova_data_entrega_str = calcular_nova_data_renovacao(data_entrega_atual_str)
+            if not nova_data_entrega_str:
+                return jsonify({
+                    "erro": f"Prazo para renovação expirado. A data limite era {data_entrega_atual_str}."
+                }), 400
         else:
-            data_entrega_obj = datetime.now()
-
-        nova_data_entrega_obj = data_entrega_obj + timedelta(days=7)
-        nova_data_entrega_str = nova_data_entrega_obj.strftime("%Y-%m-%d")
+            nova_data_entrega_str = (datetime.now() + timedelta(days=7)).strftime("%Y-%m-%d")
 
         # 5. Atualiza o registro na tabela de empréstimos
         res_update_emp = (
